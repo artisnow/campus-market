@@ -1,0 +1,1 @@
+package edu.sysu.market.domain; public enum Role { USER, ADMIN }

@@ -1,0 +1,1 @@
+package edu.sysu.market.domain; public enum TradeStatus { PENDING_PAYMENT, PAID, DELIVERED, COMPLETED, CANCELLED }

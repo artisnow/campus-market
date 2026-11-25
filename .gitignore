@@ -1,0 +1,22 @@
+# IntelliJ IDEA
+.idea/
+*.iml
+
+# Maven build
+target/
+
+# Environment variables
+.env
+
+# Uploaded user files
+uploads/
+
+# Log files
+*.log
+
+# Local database files
+*.db
+*.sqlite
+# Local database files
+data/*
+!data/.gitkeep

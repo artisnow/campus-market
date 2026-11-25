@@ -1,0 +1,3 @@
+package edu.sysu.market.repository;
+import edu.sysu.market.entity.UserFollow; import org.springframework.data.jpa.repository.JpaRepository; import java.util.List;
+public interface UserFollowRepository extends JpaRepository<UserFollow,Long>{ boolean existsByFollower_IdAndFollowed_Id(Long followerId,Long followedId); void deleteByFollower_IdAndFollowed_Id(Long followerId,Long followedId); long countByFollower_Id(Long followerId); long countByFollowed_Id(Long followedId); List<UserFollow> findByFollower_IdOrderByCreatedAtDesc(Long followerId); List<UserFollow> findByFollowed_IdOrderByCreatedAtDesc(Long followedId); }
