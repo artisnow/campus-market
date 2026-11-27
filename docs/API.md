@@ -85,3 +85,19 @@
 | PATCH | `/users/me/privacy` | Update message privacy |
 
 The privacy option `allowMessagesFromFollowing=true` means only users followed by the recipient can start a new direct-message conversation.
+
+
+## Weekly course schedule
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/users/me/schedule` | Get the signed-in user's timetable and visibility |
+| POST | `/users/me/schedule` | Add a weekly class |
+| PUT | `/users/me/schedule/{entryId}` | Update one of the signed-in user's classes |
+| DELETE | `/users/me/schedule/{entryId}` | Delete one of the signed-in user's classes |
+| PATCH | `/users/me/schedule-privacy` | Set `visibility` to `PUBLIC` or `FRIENDS_ONLY` |
+| GET | `/community/users/{userId}/schedule` | View another user's timetable, subject to their privacy setting |
+
+A class entry contains `courseName`, `dayOfWeek` (Monday = 1 through Sunday = 7), `startTime`, `endTime`, optional `location`, and optional `note`. Times use `HH:mm`.
+
+`PUBLIC` is the default and allows anyone to view the timetable. `FRIENDS_ONLY` allows only the owner and users who follow each other mutually to view it. The permission check is performed by the backend before timetable entries are returned.

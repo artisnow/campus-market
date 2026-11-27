@@ -17,6 +17,7 @@ public class User {
  @Column(length=500) private String avatarUrl;
  @Column(length=500) private String bio;
  @Column(name="allow_messages_from_following") private Boolean allowMessagesFromFollowing=false;
+ @Column(name="schedule_visibility",nullable=false,length=20,columnDefinition="varchar(20) default 'PUBLIC'") private String scheduleVisibility="PUBLIC";
  @Column(nullable=false) private LocalDateTime createdAt;
  @PrePersist public void prePersist(){if(createdAt==null)createdAt=LocalDateTime.now();}
  public Long getId(){return id;} public void setId(Long v){id=v;}
@@ -30,5 +31,7 @@ public class User {
  public String getAvatarUrl(){return avatarUrl;} public void setAvatarUrl(String v){avatarUrl=v;}
  public String getBio(){return bio;} public void setBio(String v){bio=v;}
  public Boolean getAllowMessagesFromFollowing(){return allowMessagesFromFollowing==null?false:allowMessagesFromFollowing;} public void setAllowMessagesFromFollowing(Boolean v){allowMessagesFromFollowing=v;}
+ public String getScheduleVisibility(){return scheduleVisibility==null||scheduleVisibility.isBlank()?"PUBLIC":scheduleVisibility;}
+ public void setScheduleVisibility(String v){scheduleVisibility=(v==null||v.isBlank())?"PUBLIC":v;}
  public LocalDateTime getCreatedAt(){return createdAt;}
 }

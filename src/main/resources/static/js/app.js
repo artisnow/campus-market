@@ -437,7 +437,8 @@ boot();
 Object.assign(state, {
   marketCategory: "全部", marketSort: "newest", marketCondition: "全部成色", minPrice: "", maxPrice: "",
   marketKeyword: "", marketCampus: "全部校区", myWorldTab: "posts", chatUserId: null,
-  storyViewerId: null
+  storyViewerId: null,
+  scheduleEntries: []
 });
 
 const COMMUNITY_DEMO_IMAGES = [
@@ -854,22 +855,129 @@ async function renderCommunity() {
     <aside class="community-right"><div class="right-profile">${avatarMarkup(state.user)}<span><b>${esc(state.user.name)}</b><small>${esc(state.user.campus||"Sun Yat-sen University")}</small></span><a href="#/my-world">Switch</a></div><div class="suggestions-head"><b>Suggested for you</b><a href="#/community">See all</a></div>${suggestionItems}<div class="community-footer">About · Help · Privacy · Terms<br>© 2026 Campus Market · SYSU</div></aside>
     <a class="floating-messages" href="#/messages"><span>➤</span> Messages</a></div>`;
 }
+const SCHEDULE_DAYS = [
+  {value:1,label:"Mon",zh:"周一"},
+  {value:2,label:"Tue",zh:"周二"},
+  {value:3,label:"Wed",zh:"周三"},
+  {value:4,label:"Thu",zh:"周四"},
+  {value:5,label:"Fri",zh:"周五"},
+  {value:6,label:"Sat",zh:"周六"},
+  {value:7,label:"Sun",zh:"周日"}
+];
+
+function scheduleTime(value) {
+  return String(value || "").slice(0, 5);
+}
+
+function renderSchedulePanel(entries = [], editable = false, visibility = "PUBLIC") {
+  const sortedEntries = [...entries].sort((a,b) =>
+    Number(a.dayOfWeek)-Number(b.dayOfWeek) ||
+    scheduleTime(a.startTime).localeCompare(scheduleTime(b.startTime))
+  );
+  const isFriendsOnly = visibility === "FRIENDS_ONLY";
+  const visibilityHint = isFriendsOnly
+    ? "Only your friends can view this timetable."
+    : "Everyone can view this timetable.";
+
+  const visibilityControl = editable
+    ? `<div class="schedule-visibility-wrap">
+         <div class="schedule-visibility-label"><span class="schedule-visibility-icon">♧</span><span><b>Schedule Visibility　课程表可见范围</b><small>${visibilityHint}</small></span></div>
+         <div class="schedule-visibility-control" role="group" aria-label="Schedule visibility">
+           <button type="button" class="${!isFriendsOnly?"active":""}" data-action="schedule-privacy" data-visibility="PUBLIC">◎　Public</button>
+           <button type="button" class="${isFriendsOnly?"active":""}" data-action="schedule-privacy" data-visibility="FRIENDS_ONLY">♧　Friends only</button>
+         </div>
+       </div>`
+    : `<span class="schedule-visibility-readonly">${isFriendsOnly?"♧ Friends only":"◎ Public"}</span>`;
+
+  let timetable;
+  if (!sortedEntries.length) {
+    timetable = `<div class="schedule-empty">
+      <span class="schedule-empty-icon">▦</span>
+      <b>Your week is still open.</b>
+      <p>添加课程后，这里就会显示你的每周安排。</p>
+      ${editable?`<button class="btn btn-dark btn-small" type="button" data-action="schedule-add">＋ Add your first class</button>`:"<small>这位同学暂时还没有添加课程。</small>"}
+    </div>`;
+  } else {
+    const slotMap = new Map();
+    sortedEntries.forEach(entry => {
+      const key = `${scheduleTime(entry.startTime)}|${scheduleTime(entry.endTime)}`;
+      if (!slotMap.has(key)) slotMap.set(key, {startTime:entry.startTime,endTime:entry.endTime});
+    });
+    const slots = [...slotMap.entries()].sort((a,b)=>scheduleTime(a[1].startTime).localeCompare(scheduleTime(b[1].startTime)));
+    timetable = `<div class="schedule-scroll"><div class="schedule-grid">
+      <div class="schedule-grid-header"><div class="schedule-time-heading">Time <small>时间</small></div>${SCHEDULE_DAYS.map(day=>`<div><b>${day.label}</b><small>${day.zh}</small></div>`).join("")}</div>
+      ${slots.map(([slotKey,slot],rowIndex)=>`<div class="schedule-grid-row">
+        <div class="schedule-time-cell">${scheduleTime(slot.startTime)}<span>–</span>${scheduleTime(slot.endTime)}</div>
+        ${SCHEDULE_DAYS.map(day=>{
+          const dayEntries=sortedEntries.filter(entry=>Number(entry.dayOfWeek)===day.value&&`${scheduleTime(entry.startTime)}|${scheduleTime(entry.endTime)}`===slotKey);
+          return `<div class="schedule-day-cell">${dayEntries.map(entry=>`<article class="schedule-course-card schedule-tone-${(day.value+rowIndex)%4+1}">
+            <div class="schedule-course-heading"><b>${esc(entry.courseName)}</b>
+              ${editable?`<span class="schedule-course-actions"><button type="button" title="Edit" data-action="schedule-edit" data-id="${entry.id}">✎</button><button type="button" title="Delete" data-action="schedule-delete" data-id="${entry.id}">×</button></span>`:""}
+            </div>
+            ${entry.location?`<small>⌖　${esc(entry.location)}</small>`:""}
+            ${entry.note?`<small class="schedule-course-note">${esc(entry.note)}</small>`:""}
+          </article>`).join("")}</div>`;
+        }).join("")}
+      </div>`).join("")}
+    </div></div>`;
+  }
+
+  return `<section class="schedule-panel">
+    <div class="schedule-panel-head">
+      <div class="schedule-title-wrap"><span class="schedule-main-icon">▦</span><div><h2>My Schedule <small>课程表</small></h2><p>My Weekly Timetable · 本学期课程安排</p></div></div>
+      ${visibilityControl}
+    </div>
+    ${timetable}
+    ${editable&&sortedEntries.length?`<div class="schedule-panel-foot"><span>${sortedEntries.length} ${sortedEntries.length===1?"class":"classes"} this week</span><button class="btn btn-outline btn-small" type="button" data-action="schedule-add">＋ Add a class</button></div>`:""}
+  </section>`;
+}
+
+function openScheduleModal(entry = null) {
+  $("#schedule-modal")?.remove();
+  const selectedDay = Number(entry?.dayOfWeek || 1);
+  const dayOptions = SCHEDULE_DAYS.map(day=>`<option value="${day.value}" ${selectedDay===day.value?"selected":""}>${day.label} · ${day.zh}</option>`).join("");
+  const modal = document.createElement("div");
+  modal.className = "schedule-modal";
+  modal.id = "schedule-modal";
+  modal.innerHTML = `<div class="schedule-modal-backdrop" data-action="schedule-modal-close"></div>
+    <section class="schedule-modal-card" role="dialog" aria-modal="true" aria-labelledby="schedule-modal-title">
+      <div class="schedule-modal-head"><div><span class="eyebrow">YOUR WEEK</span><h2 id="schedule-modal-title">${entry?"Edit class":"Add a class"}</h2><p>把课程安排添加到你的每周课表中。</p></div><button type="button" class="schedule-modal-close" data-action="schedule-modal-close" aria-label="Close">×</button></div>
+      <form data-form="schedule-save" data-id="${entry?.id||""}">
+        <div class="field"><label>课程名称 Course name</label><input name="courseName" maxlength="100" required placeholder="例如：Business Analytics" value="${esc(entry?.courseName||"")}"></div>
+        <div class="schedule-form-row">
+          <div class="field"><label>星期 Day</label><select name="dayOfWeek" required>${dayOptions}</select></div>
+          <div class="field"><label>上课地点 Location</label><input name="location" maxlength="120" placeholder="例如：管理学院 C201" value="${esc(entry?.location||"")}"></div>
+        </div>
+        <div class="schedule-form-row">
+          <div class="field"><label>开始时间 Start</label><input type="time" name="startTime" required value="${scheduleTime(entry?.startTime)||"08:00"}"></div>
+          <div class="field"><label>结束时间 End</label><input type="time" name="endTime" required value="${scheduleTime(entry?.endTime)||"09:50"}"></div>
+        </div>
+        <div class="field"><label>备注 Note（可选）</label><input name="note" maxlength="300" placeholder="例如：每周单周上课" value="${esc(entry?.note||"")}"></div>
+        <div class="schedule-modal-actions"><button type="button" class="btn btn-outline" data-action="schedule-modal-close">Cancel</button><button type="submit" class="btn btn-dark">${entry?"Save changes":"Add to schedule"}</button></div>
+      </form>
+    </section>`;
+  document.body.appendChild(modal);
+  modal.querySelector('input[name="courseName"]')?.focus();
+}
+
 async function renderMyWorld(tab) {
   if(!state.user){go("/welcome");return "";}
   state.myWorldTab=tab||state.myWorldTab||"posts";
-  const [summary,posts,postFavorites,products,favorites,following,followers]=await Promise.all([
-    api("/users/me/summary"),api("/users/me/posts"),api("/users/me/post-favorites"),api("/users/me/products"),api("/users/me/favorites"),api("/users/me/following"),api("/users/me/followers")
+  const [summary,posts,postFavorites,products,favorites,following,followers,scheduleData]=await Promise.all([
+    api("/users/me/summary"),api("/users/me/posts"),api("/users/me/post-favorites"),api("/users/me/products"),api("/users/me/favorites"),api("/users/me/following"),api("/users/me/followers"),api("/users/me/schedule")
   ]);
+  state.scheduleEntries=scheduleData.entries||[];
   let content="",count=0;
   if(state.myWorldTab==="posts"){count=posts.length;content=posts.length?`<div class="my-post-grid">${posts.map(p=>`<article class="my-post-tile">${p.imageUrl?`<img src="${esc(p.imageUrl)}" alt="">`:`<div class="my-post-text">${esc(p.content)}</div>`}<div class="tile-hover">♡ ${p.likes}　○ ${p.commentsCount}</div></article>`).join("")}</div>`:emptyState("No posts yet","Your community posts will appear here.","Visit Community","/community");}
   else if(state.myWorldTab==="following"||state.myWorldTab==="followers"){const people=state.myWorldTab==="following"?following:followers;count=people.length;content=people.length?`<div class="people-grid">${people.map(u=>`<a class="people-card" href="#/community/user/${u.id}">${avatarMarkup(u)}<b>${esc(u.name)}</b><small>${esc(u.campus||"SYSU student")}</small></a>`).join("")}</div>`:emptyState(state.myWorldTab==="following"?"Not following anyone yet":"No followers yet","Your campus connections will appear here.","Explore Community","/community");}
   else if(state.myWorldTab==="favorites"){count=postFavorites.length;content=postFavorites.length?`<div class="my-post-grid">${postFavorites.map(p=>`<article class="my-post-tile">${p.imageUrl?`<img src="${esc(p.imageUrl)}" alt="">`:`<div class="my-post-text">${esc(p.content)}</div>`}<div class="tile-hover">♡ ${p.likes}　${esc(p.author.name)}</div></article>`).join("")}</div>`:emptyState("No saved posts","Posts you bookmark will be collected here.","Explore Community","/community");}
+  else if(state.myWorldTab==="schedule"){count=state.scheduleEntries.length;content=renderSchedulePanel(state.scheduleEntries,true,scheduleData.visibility||"PUBLIC");}
   else {const list=state.myWorldTab==="listings"?products:favorites;count=list.length;content=list.length?`<div class="product-grid market-product-grid">${list.map(productCard).join("")}</div>`:emptyState(state.myWorldTab==="listings"?"No listings yet":"No saved goods",state.myWorldTab==="listings"?"Items you list for sale will appear here.":"Products you save from Market will appear here.",state.myWorldTab==="listings"?"Sell an item":"Explore Market",state.myWorldTab==="listings"?"/publish":"/market/browse");}
   const avatar=summary.avatarUrl||state.user.avatarUrl;
   return `<div class="social-layout my-world-layout">${socialSidebar("my-world")}<main class="my-world-main"><div class="community-topline"><span>My World</span>${socialTopActions()}</div>
     <section class="my-profile-head"><div class="my-profile-avatar">${avatar?`<img src="${esc(avatar)}" alt="Profile">`:avatarMarkup(summary)}</div><div class="my-profile-info"><div class="my-profile-name"><h1>${esc(summary.name)}</h1><a href="#/settings" aria-label="Settings">⚙</a></div><div class="university-label">SUN YET-SEN UNIVERSITY</div><p>${esc(summary.campus)} · ${esc(summary.studentNo)}</p><p class="my-bio">${esc(summary.bio||"one thing at a time.")}</p><div class="my-stats"><span><b>${posts.length}</b> Posts</span><a href="#/my-world?tab=following"><b>${following.length}</b> Following</a><a href="#/my-world?tab=followers"><b>${followers.length}</b> Followers</a></div></div><a class="edit-profile-btn" href="#/settings">Edit Profile</a></section>
     <section class="my-highlights"><div class="highlight"><span class="highlight-circle">☁</span><small>Campus</small></div><div class="highlight"><span class="highlight-circle">✿</span><small>Daily</small></div><div class="highlight"><span class="highlight-circle">⌂</span><small>Study</small></div><div class="highlight"><span class="highlight-circle">♡</span><small>Market</small></div><div class="highlight"><span class="highlight-circle">＋</span><small>New</small></div></section>
-    <nav class="my-world-tabs"><button class="${state.myWorldTab==="posts"?"active":""}" data-action="my-world-tab" data-tab="posts">▦　My Posts</button><button class="${state.myWorldTab==="favorites"?"active":""}" data-action="my-world-tab" data-tab="favorites">♧　My Favorites</button><button class="${state.myWorldTab==="listings"?"active":""}" data-action="my-world-tab" data-tab="listings">▢　My Listings</button><button class="${state.myWorldTab==="saved-goods"?"active":""}" data-action="my-world-tab" data-tab="saved-goods">♡　Saved Goods</button></nav>
+    <nav class="my-world-tabs"><button class="${state.myWorldTab==="posts"?"active":""}" data-action="my-world-tab" data-tab="posts">▦　My Posts</button><button class="${state.myWorldTab==="favorites"?"active":""}" data-action="my-world-tab" data-tab="favorites">♧　My Favorites</button><button class="${state.myWorldTab==="listings"?"active":""}" data-action="my-world-tab" data-tab="listings">▢　My Listings</button><button class="${state.myWorldTab==="schedule"?"active":""}" data-action="my-world-tab" data-tab="schedule">▦　My Schedule</button><button class="${state.myWorldTab==="saved-goods"?"active":""}" data-action="my-world-tab" data-tab="saved-goods">♡　Saved Goods</button></nav>
     <div class="my-world-content"><div class="my-content-count">${count} ${state.myWorldTab.replace("-"," ")}</div>${content}</div></main></div>`;
 }
 async function renderMessages(userId) {
@@ -1009,10 +1117,22 @@ async function renderNotifications() {
   if(!state.user){go("/welcome");return "";}
   return `<div class="social-layout">${socialSidebar("notifications")}<main class="settings-main"><div class="community-topline"><span>Notifications</span>${socialTopActions()}</div><div class="settings-wrap"><h1>You're all caught up.</h1><p>当有新的评论、点赞和私信时，通知会显示在这里。</p><a class="btn btn-outline" href="#/community">Back to Community</a></div></main></div>`;
 }
-async function renderPublicUser(id) {
+async function renderPublicUser(id, tab = "posts") {
   if(!state.user){go("/welcome");return "";}
   const profile=await api(`/community/users/${id}`);
-  return `<div class="social-layout">${socialSidebar("community")}<main class="my-world-main"><div class="community-topline"><a href="#/community">← Community</a>${socialTopActions()}</div><section class="my-profile-head"><div class="my-profile-avatar">${avatarMarkup(profile,"public-avatar")}</div><div class="my-profile-info"><div class="my-profile-name"><h1>${esc(profile.name)}</h1></div><div class="university-label">SUN YET-SEN UNIVERSITY</div><p>${esc(profile.campus||"")}</p><p class="my-bio">${esc(profile.bio||"A member of Campus Market.")}</p><div class="my-stats"><span><b>${profile.postCount}</b> Posts</span><span><b>${profile.followingCount}</b> Following</span><span><b>${profile.followersCount}</b> Followers</span></div></div><div class="profile-actions"><button class="btn ${profile.following?"btn-outline":"btn-dark"}" data-action="follow-user" data-id="${profile.id}">${profile.following?"Following":"Follow"}</button><button class="btn btn-outline" data-action="message-user" data-id="${profile.id}">Message</button></div></section><div class="my-post-grid">${(profile.posts||[]).map(p=>`<article class="my-post-tile">${p.imageUrl?`<img src="${esc(p.imageUrl)}" alt="">`:`<div class="my-post-text">${esc(p.content)}</div>`}<div class="tile-hover">♡ ${p.likes}　○ ${p.commentsCount}</div></article>`).join("")}</div></main></div>`;
+  let profileContent="";
+  if(tab==="schedule"){
+    try{
+      const schedule=await api(`/community/users/${id}/schedule`);
+      profileContent=renderSchedulePanel(schedule.entries||[],false,schedule.visibility||"PUBLIC");
+    }catch(err){
+      profileContent=`<section class="schedule-private"><span class="schedule-private-icon">♧</span><h2>课表暂不可见</h2><p>${esc(err.message||"该同学设置了仅好友可查看课表。")}</p><small>如果你们互相关注，就可以查看这份课程安排。</small></section>`;
+    }
+  }else{
+    const posts=(profile.posts||[]);
+    profileContent=posts.length?`<div class="my-post-grid">${posts.map(p=>`<article class="my-post-tile">${p.imageUrl?`<img src="${esc(p.imageUrl)}" alt="">`:`<div class="my-post-text">${esc(p.content)}</div>`}<div class="tile-hover">♡ ${p.likes}　○ ${p.commentsCount}</div></article>`).join("")}</div>`:emptyState("No posts yet","This user hasn't shared any posts.","Back to Community","/community");
+  }
+  return `<div class="social-layout">${socialSidebar("community")}<main class="my-world-main"><div class="community-topline"><a href="#/community">← Community</a>${socialTopActions()}</div><section class="my-profile-head"><div class="my-profile-avatar">${avatarMarkup(profile,"public-avatar")}</div><div class="my-profile-info"><div class="my-profile-name"><h1>${esc(profile.name)}</h1></div><div class="university-label">SUN YET-SEN UNIVERSITY</div><p>${esc(profile.campus||"")}</p><p class="my-bio">${esc(profile.bio||"A member of Campus Market.")}</p><div class="my-stats"><span><b>${profile.postCount}</b> Posts</span><span><b>${profile.followingCount}</b> Following</span><span><b>${profile.followersCount}</b> Followers</span></div></div><div class="profile-actions"><button class="btn ${profile.following?"btn-outline":"btn-dark"}" data-action="follow-user" data-id="${profile.id}">${profile.following?"Following":"Follow"}</button><button class="btn btn-outline" data-action="message-user" data-id="${profile.id}">Message</button></div></section><nav class="public-profile-tabs"><a class="${tab==="posts"?"active":""}" href="#/community/user/${profile.id}">Posts</a><a class="${tab==="schedule"?"active":""}" href="#/community/user/${profile.id}?tab=schedule">Schedule</a></nav>${profileContent}</main></div>`;
 }
 function routeInfo() {
   const raw=location.hash.slice(1)||(state.user?"/home":"/welcome");const q=raw.indexOf("?");
@@ -1028,7 +1148,7 @@ async function render() {
     else if(path==="/register")html=renderRegister();
     else if(path==="/home"||path==="/")html=renderHome();
     else if(path==="/community")html=await renderCommunity();
-    else if(path.startsWith("/community/user/"))html=await renderPublicUser(path.split("/")[3]);
+    else if(path.startsWith("/community/user/"))html=await renderPublicUser(path.split("/")[3],query.get("tab")||"posts");
     else if(path==="/market")html=renderMarketLanding();
     else if(path==="/market/browse")html=await renderMarketBrowse();
     else if(path==="/my-world"||path==="/profile")html=await renderMyWorld(query.get("tab")||state.myWorldTab);
@@ -1440,6 +1560,11 @@ document.addEventListener("click",async e=>{
     if(action==="follow-user"){if(!await requireLogin())return;await api(`/community/users/${id}/follow`,{method:"POST"});toast("关注状态已更新");await render();return;}
     if(action==="message-user"){if(!await requireLogin())return;go(`/messages?user=${id}`);return;}
     if(action==="my-world-tab"){state.myWorldTab=el.dataset.tab;go(`/my-world?tab=${state.myWorldTab}`);return;}
+    if(action==="schedule-add"){openScheduleModal();return;}
+    if(action==="schedule-edit"){const entry=state.scheduleEntries.find(item=>String(item.id)===String(id));if(entry)openScheduleModal(entry);return;}
+    if(action==="schedule-delete"){if(!confirm("确定删除这门课程吗？"))return;await api(`/users/me/schedule/${id}`,{method:"DELETE"});toast("课程已删除");await render();return;}
+    if(action==="schedule-modal-close"){$("#schedule-modal")?.remove();return;}
+    if(action==="schedule-privacy"){const visibility=el.dataset.visibility;if(!["PUBLIC","FRIENDS_ONLY"].includes(visibility))return;await api("/users/me/schedule-privacy",{method:"PATCH",body:{visibility}});toast(visibility==="PUBLIC"?"课表已设为公开":"课表已设为仅好友可见");await render();return;}
     if(action==="open-story-close"){$(".story-viewer")?.remove();return;}
   }catch(err){toast(err.message,true);}
 });
@@ -1602,6 +1727,26 @@ document.addEventListener("submit",async e=>{
     }
     if(type==="update-profile"){
       e.preventDefault();const fd=new FormData(form);const result=await api("/users/me/profile",{method:"PATCH",body:Object.fromEntries(fd.entries())});state.user={...state.user,...result};toast("个人资料已保存");go("/my-world");return;
+    }
+    if(type==="schedule-save"){
+      e.preventDefault();if(!await requireLogin())return;
+      const fd=new FormData(form);
+      const body={
+        courseName:String(fd.get("courseName")||"").trim(),
+        dayOfWeek:Number(fd.get("dayOfWeek")),
+        startTime:String(fd.get("startTime")||""),
+        endTime:String(fd.get("endTime")||""),
+        location:String(fd.get("location")||"").trim(),
+        note:String(fd.get("note")||"").trim()
+      };
+      if(!body.courseName||!body.startTime||!body.endTime)throw new Error("请填写课程名称和上课时间");
+      if(body.endTime<=body.startTime)throw new Error("结束时间必须晚于开始时间");
+      const entryId=form.dataset.id;
+      if(entryId)await api(`/users/me/schedule/${entryId}`,{method:"PUT",body});
+      else await api("/users/me/schedule",{method:"POST",body});
+      $("#schedule-modal")?.remove();
+      toast(entryId?"课程已更新":"课程已添加");
+      state.myWorldTab="schedule";go("/my-world?tab=schedule");await render();return;
     }
   }catch(err){e.preventDefault();toast(err.message,true);}
 });
